@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>ADA Triage Automation — Penny</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root{
+  --void:#04040f;
+  --deep:#080818;
+  --card:#0b0b20;
+  --card2:#0f0f28;
+  --lime:#cbff00;
+  --pink:#ff2d6b;
+  --cyan:#00d4ff;
+  --violet:#7b5ea7;
+  --white:#ffffff;
+  --muted:#9898bc;
+  --border:rgba(255,255,255,0.06);
+}
+
+html,body{height:100%;overflow:hidden}
+body{
+  background:var(--void);
+  color:var(--white);
+  font-family:'Inter',sans-serif;
+}
+
+/* ── ambient glow ── */
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse 900px 600px at 80% 10%,rgba(123,94,167,.1),transparent),
+    radial-gradient(ellipse 600px 500px at 10% 90%,rgba(0,212,255,.04),transparent),
+    radial-gradient(ellipse 400px 300px at 50% 50%,rgba(203,255,0,.02),transparent);
+}
+
+/* ── grain ── */
+body::after{
+  content:'';position:fixed;inset:0;z-index:997;pointer-events:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-size:200px;opacity:.022;
+}
+
+/* ── deck ── */
+.deck{position:relative;width:100vw;height:100vh;z-index:1}
+
+/* ── slide ── */
+.slide{
+  position:absolute;inset:0;
+  display:flex;flex-direction:column;
+  padding:52px 68px 62px;
+  opacity:0;pointer-events:none;
+  transition:opacity .38s ease,transform .38s ease;
+  transform:translateY(14px);
+}
+.slide.active{opacity:1;pointer-events:all;transform:translateY(0)}
+
+/* stagger children on entry */
+.slide.active [data-s]{
+  animation:fadeUp .5s ease both;
+}
+.slide.active [data-s="1"]{animation-delay:.04s}
+.slide.active [data-s="2"]{animation-delay:.11s}
+.slide.active [data-s="3"]{animation-delay:.18s}
+.slide.active [data-s="4"]{animation-delay:.25s}
+.slide.active [data-s="5"]{animation-delay:.32s}
+
+@keyframes fadeUp{
+  from{opacity:0;transform:translateY(22px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+/* ── sweep line ── */
+#sweep{
+  position:fixed;top:0;bottom:0;left:-4px;width:3px;
+  background:linear-gradient(to bottom,transparent,var(--lime) 35%,var(--cyan) 65%,transparent);
+  box-shadow:0 0 24px var(--lime),0 0 48px rgba(203,255,0,.25);
+  z-index:999;pointer-events:none;display:none;
+}
+#sweep.go{
+  display:block;
+  animation:sweep .42s cubic-bezier(.4,0,.2,1) forwards;
+}
+@keyframes sweep{from{left:-4px}to{left:calc(100vw + 4px)}}
+
+/* ── progress bar ── */
+#pbar{
+  position:fixed;bottom:0;left:0;right:0;height:2px;
+  background:rgba(255,255,255,.04);z-index:100;
+}
+#pfill{
+  height:100%;
+  background:linear-gradient(90deg,var(--lime),var(--cyan));
+  box-shadow:0 0 10px var(--lime);
+  transition:width .4s ease;
+}
+
+/* ── nav ── */
+.nav{position:fixed;bottom:22px;right:52px;display:flex;gap:8px;z-index:100}
+.nav button{
+  width:36px;height:36px;border-radius:50%;
+  background:rgba(255,255,255,.05);border:1px solid var(--border);
+  color:var(--white);font-size:15px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;transition:all .2s;
+}
+.nav button:hover{background:rgba(203,255,0,.12);border-color:var(--lime)}
+.nav button:disabled{opacity:.18;cursor:default}
+
+.counter{
+  position:fixed;bottom:26px;left:52px;
+  font-family:'JetBrains Mono',monospace;font-size:11px;
+  color:var(--muted);z-index:100;letter-spacing:.12em;
+}
+
+/* ── utility ── */
+.lime{color:var(--lime)}
+.violet{color:var(--violet)}
+.pink{color:var(--pink)}
+.cyan{color:var(--cyan)}
+.muted{color:var(--muted)}
+.mono{font-family:'JetBrains Mono',monospace}
+
+.eyebrow{
+  display:flex;align-items:center;gap:10px;
+  font-family:'JetBrains Mono',monospace;font-size:11px;
+  letter-spacing:.18em;text-transform:uppercase;
+  color:var(--lime);margin-bottom:18px;
+}
+.eyebrow::before{content:'';display:block;width:22px;height:1px;background:var(--lime)}
+
+/* ══════════════════════════════════════
+   SLIDE 1 — TITLE
+══════════════════════════════════════ */
+#s1{flex-direction:row;padding:0;overflow:hidden}
+
+#s1 .left{
+  flex:1;display:flex;flex-direction:column;
+  justify-content:center;padding:64px 52px 80px 68px;
+  position:relative;
+}
+
+/* giant ghost "01" watermark */
+#s1 .left::before{
+  content:'01';
+  position:absolute;right:-20px;bottom:-40px;
+  font-family:'Bebas Neue',sans-serif;font-size:380px;
+  color:rgba(255,255,255,.025);line-height:1;
+  pointer-events:none;user-select:none;
+}
+
+#s1 .big{
+  font-family:'Bebas Neue',sans-serif;
+  font-size:clamp(88px,12vw,160px);
+  line-height:.88;letter-spacing:.01em;
+  margin-bottom:24px;
+}
+#s1 .big .w1{color:var(--white);display:block}
+#s1 .big .w2{color:var(--lime);display:block}
+#s1 .big .w3{
+  color:transparent;display:block;
+  -webkit-text-stroke:1px rgba(255,255,255,.2);
+  font-size:.6em;letter-spacing:.06em;
+}
+
+#s1 .tagline{
+  font-size:17px;color:var(--muted);line-height:1.65;
+  max-width:400px;margin-bottom:36px;font-weight:400;
+}
+
+#s1 .terminal{
+  display:inline-flex;align-items:center;gap:0;
+  background:#090918;border:1px solid rgba(203,255,0,.2);
+  border-radius:8px;padding:10px 18px;
+  font-family:'JetBrains Mono',monospace;font-size:14px;
+  color:var(--lime);margin-bottom:36px;width:fit-content;
+}
+#s1 .terminal .prompt{color:var(--muted);margin-right:10px}
+#s1 .terminal .cursor{
+  display:inline-block;width:8px;height:16px;
+  background:var(--lime);margin-left:2px;
+  animation:blink 1s step-end infinite;vertical-align:middle;
+}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+
+#s1 .pills{display:flex;gap:8px;flex-wrap:wrap}
+#s1 .pill{
+  font-family:'JetBrains Mono',monospace;font-size:11px;
+  color:var(--muted);border:1px solid var(--border);
+  padding:6px 14px;border-radius:100px;
+  display:flex;align-items:center;gap:7px;
+}
+#s1 .pill svg{width:11px;height:11px;color:var(--lime);flex-shrink:0}
+
+#s1 .vline{
+  width:1px;flex-shrink:0;
+  background:linear-gradient(to bottom,transparent,var(--border) 20%,var(--border) 80%,transparent);
+}
+
+#s1 .right{
+  flex:1.15;display:flex;align-items:center;justify-content:center;
+  padding:48px 60px;position:relative;overflow:hidden;
+}
+#s1 .right::before{
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse 70% 70% at 50% 50%,rgba(203,255,0,.05),transparent);
+}
+
+/* ══════════════════════════════════════
+   SLIDE 2 — PROBLEM
+══════════════════════════════════════ */
+#s2{overflow:hidden}
+
+/* giant ghost word */
+#s2::before{
+  content:'PROB\ALEM';white-space:pre;
+  position:absolute;right:-30px;top:50%;transform:translateY(-50%);
+  font-family:'Bebas Neue',sans-serif;font-size:260px;line-height:.88;
+  color:rgba(255,45,107,.04);pointer-events:none;user-select:none;
+  letter-spacing:.01em;text-align:right;
+}
+
+#s2 .pgrid{
+  display:grid;grid-template-columns:1fr 1fr;
+  gap:16px;flex:1;align-content:start;
+}
+
+.pcard{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:16px;padding:28px 28px 24px;
+  position:relative;overflow:hidden;
+  display:grid;grid-template-rows:auto auto 1fr;gap:10px;
+}
+.pcard::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--pink) 0%,rgba(255,45,107,0) 70%);
+}
+.pcard .pn{
+  position:absolute;top:16px;right:22px;
+  font-family:'Bebas Neue',sans-serif;font-size:52px;line-height:1;
+  color:rgba(255,45,107,.12);letter-spacing:.02em;
+}
+.pcard .pi{
+  width:42px;height:42px;border-radius:10px;
+  background:rgba(255,45,107,.1);
+  display:flex;align-items:center;justify-content:center;
+}
+.pcard .pi svg{width:21px;height:21px;color:var(--pink)}
+.pcard h3{
+  font-family:'Bebas Neue',sans-serif;font-size:28px;
+  letter-spacing:.04em;line-height:1.05;
+}
+.pcard p{font-size:14px;color:var(--muted);line-height:1.65}
+
+/* ══════════════════════════════════════
+   SLIDE 3 — DEMO
+══════════════════════════════════════ */
+#s3 .tabs{display:flex;gap:0;margin-bottom:0}
+
+.dtab{
+  display:flex;align-items:center;gap:10px;
+  padding:11px 22px;cursor:pointer;transition:all .2s;
+  font-size:13px;color:var(--muted);
+  background:var(--card);border:1px solid var(--border);
+  border-bottom:none;border-radius:10px 10px 0 0;
+  margin-right:4px;
+}
+.dtab:hover{color:var(--white)}
+.dtab.on{
+  background:var(--card2);color:var(--white);
+  border-color:rgba(203,255,0,.2);
+}
+.dtab.on .dot{background:var(--lime)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);flex-shrink:0;transition:background .2s}
+.dtab-label{font-weight:600}
+.dtab-sub{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted)}
+
+#s3 .sw{
+  flex:1;min-height:0;position:relative;
+  border-radius:0 12px 12px 12px;overflow:hidden;
+  border:1px solid rgba(203,255,0,.15);
+  background:var(--void);cursor:pointer;
+}
+
+.scene{position:absolute;inset:0;opacity:0;transition:opacity .35s}
+.scene.on{opacity:1}
+.scene img{width:100%;height:100%;object-fit:contain;object-position:top center;display:block}
+.scene.dk{background:#050514}
+.scene.lt{background:#f0f0f5}
+.ic{position:relative;width:100%;height:100%}
+.ic img{
+  position:absolute;inset:0;width:100%;height:100%;
+  object-fit:contain;object-position:top center;
+  opacity:0;transition:opacity .4s;
+}
+.ic img.vis{opacity:1}
+.chint{
+  position:absolute;bottom:14px;right:16px;
+  font-family:'JetBrains Mono',monospace;font-size:11px;
+  color:rgba(255,255,255,.3);background:rgba(0,0,0,.45);
+  padding:4px 12px;border-radius:20px;pointer-events:none;
+}
+
+/* ══════════════════════════════════════
+   SLIDE 4 — HOW IT WORKS
+══════════════════════════════════════ */
+#s4 .flow{
+  display:flex;align-items:stretch;gap:8px;
+  flex:1;margin-bottom:18px;min-height:0;
+}
+
+.sk{
+  flex:1;background:var(--card);border:1px solid var(--border);
+  border-radius:16px;padding:26px 22px;
+  display:flex;flex-direction:column;gap:14px;
+  position:relative;overflow:hidden;
+}
+.sk.main{
+  flex:1.35;
+  background:linear-gradient(145deg,#0d0d28,#111128);
+  border-color:rgba(123,94,167,.5);
+  box-shadow:0 0 80px rgba(123,94,167,.08),inset 0 0 80px rgba(123,94,167,.03);
+}
+.sk.main::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--violet),var(--cyan),var(--lime));
+}
+.sk .ski{
+  width:50px;height:50px;border-radius:12px;
+  display:flex;align-items:center;justify-content:center;
+}
+.sk .ski svg{width:26px;height:26px}
+.sk .skn{
+  font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:600;
+  line-height:1.4;
+}
+.sk.main .skn{
+  font-family:'Bebas Neue',sans-serif;font-size:22px;
+  letter-spacing:.06em;color:var(--violet);
+}
+.sk .skd{font-size:13px;color:var(--muted);line-height:1.6}
+
+.fsep{display:flex;align-items:center;padding-top:40px;flex-shrink:0}
+.fsep svg{width:18px;height:18px;color:rgba(255,255,255,.12)}
+
+#s4 .steps{display:flex;gap:10px}
+.sp{
+  flex:1;background:var(--card);border:1px solid var(--border);
+  border-radius:10px;padding:14px 16px;
+  display:flex;align-items:flex-start;gap:11px;
+}
+.sp .sn{
+  width:24px;height:24px;border-radius:50%;
+  background:var(--lime);color:var(--void);
+  font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px;
+}
+.sp .st{font-size:12px;color:var(--muted);line-height:1.45}
+.sp .st b{color:var(--white);display:block;margin-bottom:1px}
+
+/* ══════════════════════════════════════
+   SLIDE 5 — VALIDATION
+══════════════════════════════════════ */
+#s5{overflow:hidden}
+#s5::before{
+  content:'26';
+  position:absolute;left:-40px;top:50%;transform:translateY(-50%);
+  font-family:'Bebas Neue',sans-serif;font-size:520px;
+  color:rgba(203,255,0,.025);line-height:1;
+  pointer-events:none;user-select:none;
+}
+
+#s5 .srow{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  gap:12px;margin-bottom:14px;
+}
+.sbox{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:16px;padding:20px 16px 16px;text-align:center;
+  position:relative;overflow:hidden;
+}
+.sbox::after{
+  content:'';position:absolute;bottom:0;left:15%;right:15%;height:2px;
+  background:linear-gradient(90deg,var(--lime),var(--cyan));border-radius:2px;
+}
+.sbox .n{
+  font-family:'Bebas Neue',sans-serif;
+  font-size:clamp(44px,5.5vw,68px);line-height:1;
+  background:linear-gradient(135deg,var(--lime),var(--cyan));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+}
+.sbox .l{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.4}
+
+#s5 .outs{display:flex;gap:16px}
+.ocard{
+  flex:1;background:var(--card);border:1px solid var(--border);
+  border-radius:16px;padding:22px 24px;
+}
+.ocard h4{
+  font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:.06em;
+  margin-bottom:14px;display:flex;align-items:center;gap:10px;
+}
+.ocard h4 svg{width:17px;height:17px;flex-shrink:0}
+.ocard ul{list-style:none;display:flex;flex-direction:column;gap:9px}
+.ocard li{
+  display:flex;align-items:flex-start;gap:10px;
+  font-size:14px;color:var(--muted);line-height:1.5;
+}
+.ocard li::before{
+  content:'';display:block;width:5px;height:5px;border-radius:50%;
+  flex-shrink:0;margin-top:7px;
+}
+.ocard.g li::before{background:var(--lime)}
+.ocard.v li::before{background:var(--violet)}
+.ocard li strong{color:var(--white)}
+
+/* ══════════════════════════════════════
+   SLIDE 6 — LEARNINGS
+══════════════════════════════════════ */
+#s6 .lgrid{
+  display:grid;grid-template-columns:1fr 1fr;
+  gap:16px;flex:1;align-content:start;
+}
+.lc{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:16px;padding:30px 28px;
+  position:relative;overflow:hidden;
+}
+.lc.star{border-color:rgba(203,255,0,.22)}
+.lc.star::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--lime),var(--cyan));
+}
+.lc .lw{
+  font-family:'Bebas Neue',sans-serif;
+  font-size:clamp(44px,5vw,62px);line-height:.9;letter-spacing:.03em;
+  margin-bottom:12px;display:block;
+}
+.lc.star .lw{color:var(--lime)}
+.lc:not(.star) .lw{color:rgba(255,255,255,.3)}
+.lc p{font-size:14px;color:var(--muted);line-height:1.65}
+.lc p strong{color:var(--white)}
+</style>
+</head>
+<body>
+
+<div id="sweep"></div>
+<div id="pbar"><div id="pfill"></div></div>
+<div class="counter" id="counter"></div>
+<div class="nav">
+  <button id="prev" onclick="go(-1)">&#8592;</button>
+  <button id="next" onclick="go(+1)">&#8594;</button>
+</div>
+
+<div class="deck">
+
+<!-- ══════════════ SLIDE 1 — TITLE ══════════════ -->
+<div class="slide active" id="s1">
+  <div class="left">
+    <div class="eyebrow" data-s="1">Aithon · Penny Design System</div>
+    <div class="big" data-s="2">
+      <span class="w1">ADA</span>
+      <span class="w2">TRIAGE</span>
+      <span class="w3">AUTOMATION</span>
+    </div>
+    <p class="tagline" data-s="3">Turning a slow, manual accessibility review process into a single Claude Code command — from raw Jira epic to triaged, linked, and commented tickets.</p>
+    <div class="terminal" data-s="4">
+      <span class="prompt">$</span>
+      <span id="tw"></span><span class="cursor"></span>
+    </div>
+    <div class="pills" data-s="5">
+      <div class="pill">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
+        Claude Code Skills
+      </div>
+      <div class="pill">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+        Jira MCP
+      </div>
+      <div class="pill">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="10"/></svg>
+        WCAG Validation
+      </div>
+    </div>
+  </div>
+
+  <div class="vline"></div>
+
+  <div class="right">
+    <!-- Skill diagram -->
+    <svg width="100%" viewBox="0 0 420 442" fill="none" xmlns="http://www.w3.org/2000/svg" data-s="3" style="max-width:460px">
+      <defs>
+        <linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#cbff00"/><stop offset="100%" stop-color="rgba(203,255,0,0)"/>
+        </linearGradient>
+        <linearGradient id="g2" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#7b5ea7"/><stop offset="100%" stop-color="rgba(123,94,167,0)"/>
+        </linearGradient>
+        <linearGradient id="g3" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#7b5ea7"/>
+          <stop offset="50%" stop-color="#00d4ff"/>
+          <stop offset="100%" stop-color="#cbff00"/>
+        </linearGradient>
+      </defs>
+
+      <!-- ── skill 1: validate-violation ── -->
+      <rect x="1" y="1" width="200" height="124" rx="12" fill="#0b0b20" stroke="rgba(203,255,0,0.25)" stroke-width="1.5"/>
+      <rect x="1" y="1" width="200" height="3" rx="12" fill="url(#g1)"/>
+      <text x="22" y="32" font-family="JetBrains Mono,monospace" font-size="13" fill="#cbff00" font-weight="600">/validate-violation</text>
+      <line x1="22" y1="44" x2="180" y2="44" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
+      <text x="22" y="66" font-family="Inter,sans-serif" font-size="13" fill="#9898bc">Is it a real WCAG violation?</text>
+      <text x="22" y="88" font-family="Inter,sans-serif" font-size="13" fill="#9898bc">true-violation or best-practice?</text>
+      <text x="22" y="112" font-family="Inter,sans-serif" font-size="11" fill="#7878a0">W3C spec · Deque checklist</text>
+
+      <!-- ── skill 2: determine-penny ── -->
+      <rect x="1" y="152" width="200" height="124" rx="12" fill="#0b0b20" stroke="rgba(123,94,167,0.3)" stroke-width="1.5"/>
+      <rect x="1" y="152" width="200" height="3" rx="12" fill="url(#g2)"/>
+      <text x="22" y="184" font-family="JetBrains Mono,monospace" font-size="13" fill="#7b5ea7" font-weight="600">/determine-penny</text>
+      <line x1="22" y1="196" x2="180" y2="196" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
+      <text x="22" y="218" font-family="Inter,sans-serif" font-size="13" fill="#9898bc">Penny fix or platform-app?</text>
+      <text x="22" y="240" font-family="Inter,sans-serif" font-size="13" fill="#9898bc">reads component source</text>
+      <text x="22" y="264" font-family="Inter,sans-serif" font-size="11" fill="#7878a0">rules by code evidence</text>
+
+      <!-- ── parallel label ── -->
+      <text x="100" y="143" font-family="JetBrains Mono,monospace" font-size="10" fill="rgba(203,255,0,0.35)" text-anchor="middle">↕ both run in parallel</text>
+
+      <!-- ── connector: from each box's right side, meet at junction, arrow down ── -->
+      <!-- from skill 1 midpoint (x=201, y=63) right to junction column x=238 -->
+      <path d="M201 63 L238 63 L238 214" stroke="rgba(203,255,0,0.3)" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <!-- from skill 2 midpoint (x=201, y=214) right to junction -->
+      <path d="M201 214 L238 214" stroke="rgba(123,94,167,0.35)" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <!-- junction dot -->
+      <circle cx="238" cy="214" r="5" fill="rgba(203,255,0,0.15)" stroke="rgba(203,255,0,0.5)" stroke-width="1.5"/>
+      <circle cx="238" cy="214" r="2.5" fill="#cbff00"/>
+      <!-- down to orchestrator -->
+      <line x1="238" y1="219" x2="238" y2="302" stroke="rgba(203,255,0,0.4)" stroke-width="1.5"/>
+      <polygon points="232,299 238,308 244,299" fill="rgba(203,255,0,0.7)"/>
+
+      <!-- ── orchestrator ── -->
+      <rect x="18" y="312" width="384" height="100" rx="14" fill="#0f0f2a" stroke="rgba(123,94,167,0.45)" stroke-width="1.5"/>
+      <rect x="18" y="312" width="5" height="100" rx="3" fill="url(#g2)"/>
+      <rect x="18" y="312" width="384" height="3" rx="14" fill="url(#g3)"/>
+      <text x="218" y="350" font-family="Bebas Neue,sans-serif" font-size="24" fill="#7b5ea7" text-anchor="middle" letter-spacing="0.06em">/ada-triage</text>
+      <line x1="38" y1="360" x2="394" y2="360" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+      <text x="218" y="382" font-family="Inter,sans-serif" font-size="13" fill="#9898bc" text-anchor="middle">orchestrator · deduplicates findings</text>
+      <text x="218" y="402" font-family="Inter,sans-serif" font-size="13" fill="#9898bc" text-anchor="middle">creates &amp; links Jira tickets on approval</text>
+
+      <!-- ── badge ── -->
+      <rect x="118" y="420" width="200" height="24" rx="8" fill="rgba(0,0,0,0.55)"/>
+      <text x="218" y="436" font-family="JetBrains Mono,monospace" font-size="12" fill="#cbff00" text-anchor="middle" font-weight="600">× 26 tickets processed</text>
+    </svg>
+  </div>
+</div>
+
+<!-- ══════════════ SLIDE 2 — PROBLEM ══════════════ -->
+<div class="slide" id="s2">
+  <div class="eyebrow" data-s="1">Project Goal</div>
+  <h2 style="font-family:'Bebas Neue',sans-serif;font-size:clamp(48px,6vw,72px);line-height:.9;letter-spacing:.02em;margin-bottom:28px" data-s="2">The Problem</h2>
+
+  <div class="pgrid" data-s="3">
+    <div class="pcard">
+      <div class="pn">01</div>
+      <div class="pi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+      </div>
+      <h3>BATCHES ARRIVE</h3>
+      <p>Every few months, after an axe-core scan, dozens of ADA tickets — already created and validated by the QA engineer — land in our queue. The manual triage work starts here.</p>
+    </div>
+
+    <div class="pcard">
+      <div class="pn">02</div>
+      <div class="pi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      </div>
+      <h3>FALSE POSITIVES</h3>
+      <p>Many reported issues are best-practices, not actual WCAG failures. Without expert validation, teams waste time on tickets that don't require fixing — and we should push back.</p>
+    </div>
+
+    <div class="pcard">
+      <div class="pn">03</div>
+      <div class="pi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 012 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+      </div>
+      <h3>WRONG ROUTING</h3>
+      <p>Each ticket needs a code-level inspection: fix in <strong>platform-app</strong> or the <strong>Penny design system</strong>? Routing incorrectly sends engineers to the wrong repo entirely.</p>
+    </div>
+
+    <div class="pcard">
+      <div class="pn">04</div>
+      <div class="pi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4a2 2 0 012-2h12"/></svg>
+      </div>
+      <h3>MISSED DUPLICATES</h3>
+      <p>The same penny component can appear across many tickets. Without deduplication, multiple teams investigate the same root cause, creating redundant ADA tickets with no consolidation.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ SLIDE 3 — DEMO ══════════════ -->
+<div class="slide" id="s3">
+  <div class="eyebrow" data-s="1">Demo</div>
+  <h2 style="font-family:'Bebas Neue',sans-serif;font-size:clamp(48px,6vw,72px);line-height:.9;letter-spacing:.02em;margin-bottom:20px" data-s="2">One Command. Full Triage.</h2>
+
+  <div class="tabs" data-s="3">
+    <button class="dtab on" onclick="switchScene(0,true)">
+      <span class="dot"></span>
+      <span>
+        <span class="dtab-label">Before</span><br/>
+        <span class="dtab-sub">raw Jira epic · 26 tickets</span>
+      </span>
+    </button>
+    <button class="dtab" onclick="switchScene(1,true)">
+      <span class="dot"></span>
+      <span>
+        <span class="dtab-label">Running</span><br/>
+        <span class="dtab-sub">/ada-triage ME-128915</span>
+      </span>
+    </button>
+    <button class="dtab" onclick="switchScene(2,true)">
+      <span class="dot"></span>
+      <span>
+        <span class="dtab-label">After</span><br/>
+        <span class="dtab-sub">comment + linked ADA ticket</span>
+      </span>
+    </button>
+  </div>
+
+  <div class="sw" id="screenWrap" onclick="advanceScene()" data-s="4">
+    <div class="scene lt on" id="sc0">
+      <img src="2.png" alt="Raw Jira epic"/>
+    </div>
+    <div class="scene dk" id="sc1">
+      <div class="ic" id="ic1">
+        <img src="3.png" class="vis" alt="Skill summary"/>
+        <img src="4.png" alt="Routing + approval"/>
+        <img src="5.png" alt="Completion report"/>
+      </div>
+    </div>
+    <div class="scene lt" id="sc2">
+      <div class="ic" id="ic2">
+        <img src="9.png" class="vis" alt="Triaged by Penny comment"/>
+        <img src="8.png" alt="Linked ADA ticket"/>
+      </div>
+    </div>
+    <div class="chint" id="chint" style="opacity:0">1 / 1</div>
+  </div>
+</div>
+
+<!-- ══════════════ SLIDE 4 — HOW IT WORKS ══════════════ -->
+<div class="slide" id="s4">
+  <div class="eyebrow" data-s="1">How it Works</div>
+  <h2 style="font-family:'Bebas Neue',sans-serif;font-size:clamp(48px,6vw,72px);line-height:.9;letter-spacing:.02em;margin-bottom:24px" data-s="2">Three Composable Skills</h2>
+
+  <div class="flow" data-s="3">
+    <div class="sk">
+      <div class="ski" style="background:rgba(203,255,0,.1)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#cbff00" stroke-width="2"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="10"/></svg>
+      </div>
+      <div class="skn lime">/validate-violation</div>
+      <div class="skd">Decides whether a reported issue is a real WCAG violation, a best-practice over-claim, or not a violation at all. Grounded in W3C spec + Deque checklist. Never writes to Jira.</div>
+    </div>
+
+    <div class="fsep">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12,5 19,12 12,19"/></svg>
+    </div>
+
+    <div class="sk">
+      <div class="ski" style="background:rgba(123,94,167,.15)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#7b5ea7" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      </div>
+      <div class="skn violet">/determine-if-penny-related</div>
+      <div class="skd">Reads the penny component source code to answer: can platform-app fix this via existing props, or does penny's internal API need to change? Rules by code evidence, not assumption.</div>
+    </div>
+
+    <div class="fsep">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12,5 19,12 12,19"/></svg>
+    </div>
+
+    <div class="sk main">
+      <div class="ski" style="background:rgba(123,94,167,.2)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#7b5ea7" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><path d="M7 17v1a3 3 0 003 3h3"/><path d="M7 10v3a1 1 0 001 1h6"/></svg>
+      </div>
+      <div class="skn">/ada-triage</div>
+      <div class="skd">Orchestrates both sub-skills across all epic tickets <strong style="color:#fff">in parallel</strong>. Deduplicates by (component + WCAG criterion), checks for existing ADA tickets, presents a summary for human approval, then auto-creates and links Jira tickets.</div>
+    </div>
+  </div>
+
+  <div class="steps" data-s="4">
+    <div class="sp"><div class="sn">1</div><div class="st"><b>Fetch</b>all child tickets from the epic</div></div>
+    <div class="sp"><div class="sn">2</div><div class="st"><b>Classify + validate</b>all in parallel</div></div>
+    <div class="sp"><div class="sn">3</div><div class="st"><b>Deduplicate</b>by component + WCAG</div></div>
+    <div class="sp"><div class="sn">4</div><div class="st"><b>Human approves</b>proposed actions</div></div>
+    <div class="sp"><div class="sn">5</div><div class="st"><b>Auto-create</b>or link Jira tickets</div></div>
+  </div>
+</div>
+
+<!-- ══════════════ SLIDE 5 — VALIDATION ══════════════ -->
+<div class="slide" id="s5">
+  <div class="eyebrow" data-s="1">Validation</div>
+  <h2 style="font-family:'Bebas Neue',sans-serif;font-size:clamp(48px,6vw,72px);line-height:.9;letter-spacing:.02em;margin-bottom:24px" data-s="2">First Real Run — ME-128915</h2>
+
+  <div class="srow" data-s="3">
+    <div class="sbox"><span class="n" data-count="26">0</span><div class="l">Tickets in epic</div></div>
+    <div class="sbox"><span class="n" data-count="26">0</span><div class="l">Tickets processed</div></div>
+    <div class="sbox"><span class="n" data-count="11">0</span><div class="l">Penny violations confirmed</div></div>
+    <div class="sbox"><span class="n" data-count="10">0</span><div class="l">Jira tickets auto-created</div></div>
+  </div>
+
+  <div class="outs" data-s="4">
+    <div class="ocard g">
+      <h4>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#cbff00" stroke-width="2"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="10"/></svg>
+        WHAT THE SKILL CAUGHT
+      </h4>
+      <ul>
+        <li><strong>12 tickets</strong> routed to platform-app — not penny's responsibility</li>
+        <li><strong>Deduplication:</strong> 11 findings → 10 consolidated ADA tickets, no duplicates</li>
+        <li><strong>1 existing ticket</strong> found in ADA epic and linked, not re-created</li>
+        <li><strong>26 "Triaged by Penny" comments</strong> added with full analysis</li>
+      </ul>
+    </div>
+    <div class="ocard v">
+      <h4>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#7b5ea7" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        WHAT THIS REPLACES
+      </h4>
+      <ul>
+        <li>Manually validating each ticket against WCAG spec</li>
+        <li>Reading component source code to route each ticket</li>
+        <li>Cross-checking for duplicates across the ADA epic</li>
+        <li>Creating and linking Jira tickets by hand</li>
+        <li>Writing triage comments on every original ticket</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ SLIDE 6 — LEARNINGS ══════════════ -->
+<div class="slide" id="s6">
+  <div class="eyebrow" data-s="1">Learnings</div>
+  <h2 style="font-family:'Bebas Neue',sans-serif;font-size:clamp(48px,6vw,72px);line-height:.9;letter-spacing:.02em;margin-bottom:24px" data-s="2">What We Learned</h2>
+
+  <div class="lgrid" data-s="3">
+    <div class="lc star">
+      <span class="lw">PARALLEL</span>
+      <p>Running <strong>validate-violation</strong> and <strong>determine-if-penny-related</strong> concurrently across all 26 tickets made the entire triage feasible in a single command. Sequential processing would be impractical at this scale.</p>
+    </div>
+
+    <div class="lc">
+      <span class="lw">COMPOSABLE</span>
+      <p>Building <strong>/ada-triage</strong> on top of two focused sub-skills kept each skill independently testable and reusable in other contexts. Complexity lives only in the orchestrator — the primitives stay clean.</p>
+    </div>
+
+    <div class="lc">
+      <span class="lw">HUMAN-GATED</span>
+      <p>The skill presents a full summary <strong>before</strong> writing anything to Jira. This lets engineers confidently approve 26 actions at once without worrying about runaway automation touching the wrong tickets.</p>
+    </div>
+
+    <div class="lc">
+      <span class="lw">IDEMPOTENT</span>
+      <p>The <strong>"triaged by penny" comment check</strong> means re-running the skill on the same epic safely skips already-processed tickets — no duplicate comments, no wasted analysis, no noise.</p>
+    </div>
+  </div>
+</div>
+
+</div><!-- /deck -->
+
+<script>
+/* ── slides ── */
+const slides = document.querySelectorAll('.slide');
+const N = slides.length;
+let cur = 0;
+
+function show(i) {
+  const sweep = document.getElementById('sweep');
+  sweep.classList.remove('go');
+  void sweep.offsetWidth; // reflow
+  sweep.classList.add('go');
+
+  slides[cur].classList.remove('active');
+  cur = Math.max(0, Math.min(N-1, i));
+  slides[cur].classList.add('active');
+
+  document.getElementById('counter').textContent = `0${cur+1} / 0${N}`;
+  document.getElementById('pfill').style.width = `${((cur+1)/N)*100}%`;
+  document.getElementById('prev').disabled = cur === 0;
+  document.getElementById('next').disabled = cur === N-1;
+
+  if (cur === 4) triggerCountUp();
+  sweep.addEventListener('animationend', () => sweep.classList.remove('go'), {once:true});
+}
+function go(d) { show(cur+d); }
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === ' ') go(+1);
+  if (e.key === 'ArrowLeft') go(-1);
+});
+show(0);
+
+/* ── typewriter ── */
+(function(){
+  const el = document.getElementById('tw');
+  const text = '/ada-triage ME-128915';
+  let i = 0;
+  setTimeout(function type() {
+    if (i <= text.length) { el.textContent = text.slice(0,i++); setTimeout(type, 55); }
+  }, 700);
+})();
+
+/* ── demo scenes ── */
+const scenes = document.querySelectorAll('.scene');
+const dtabs  = document.querySelectorAll('.dtab');
+let curScene = 0;
+const innerIdx = {1:0, 2:0};
+
+function switchScene(i, fromClick) {
+  scenes[curScene].classList.remove('on');
+  dtabs[curScene].classList.remove('on');
+  curScene = Math.max(0, Math.min(scenes.length-1, i));
+  scenes[curScene].classList.add('on');
+  dtabs[curScene].classList.add('on');
+  updateHint();
+}
+
+function advanceScene() {
+  const maps = {1:'#ic1', 2:'#ic2'};
+  const sel = maps[curScene];
+  if (!sel) return;
+  const imgs = document.querySelectorAll(sel + ' img');
+  imgs[innerIdx[curScene]].classList.remove('vis');
+  innerIdx[curScene] = (innerIdx[curScene]+1) % imgs.length;
+  imgs[innerIdx[curScene]].classList.add('vis');
+  updateHint();
+}
+
+function updateHint() {
+  const hint = document.getElementById('chint');
+  const maps = {1:'#ic1', 2:'#ic2'};
+  const sel = maps[curScene];
+  if (!sel) { hint.style.opacity='0'; return; }
+  const imgs = document.querySelectorAll(sel+' img');
+  hint.style.opacity='1';
+  hint.textContent = `${innerIdx[curScene]+1} / ${imgs.length}  ·  click to advance`;
+}
+
+/* keyboard tab navigation on demo slide */
+document.addEventListener('keyup', e => {
+  if (cur !== 2) return;
+  if (e.key === 'ArrowRight' && curScene < scenes.length-1) {
+    switchScene(curScene+1, false); e.stopImmediatePropagation();
+  }
+  if (e.key === 'ArrowLeft' && curScene > 0) {
+    switchScene(curScene-1, false); e.stopImmediatePropagation();
+  }
+});
+
+/* ── count-up ── */
+let counted = false;
+function triggerCountUp() {
+  if (counted) return; counted = true;
+  document.querySelectorAll('[data-count]').forEach(el => {
+    const target = +el.dataset.count;
+    let val = 0;
+    const step = target / 40;
+    const t = setInterval(() => {
+      val = Math.min(val+step, target);
+      el.textContent = Math.floor(val);
+      if (val >= target) { el.textContent = target; clearInterval(t); }
+    }, 28);
+  });
+}
+</script>
+</body>
+</html>
